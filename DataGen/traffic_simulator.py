@@ -10,10 +10,12 @@ import argparse
 import csv
 import json
 import logging
+import os
 import random
 import socket
 import threading
 import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -133,14 +135,35 @@ def load_streets(file_name):
 
 
 class TrafficSimulator:
-    def __init__(self, streets, bad_rate=0.05, seed=None):
+    def __init__(
+        self,
+        streets,
+        bad_rate=0.10,
+        duplicate_rate=0.03,
+        late_rate=0.02,
+        late_min_delay=60,
+        late_max_delay=600,
+        seed=None,
+    ):
         self.streets = streets
         self.bad_rate = bad_rate
+        self.duplicate_rate = duplicate_rate
+        self.late_rate = late_rate
+        self.late_min_delay = late_min_delay
+        self.late_max_delay = late_max_delay
         self.rng = random.Random(seed)
 
-        self.region_names = {s["region_name"] for s in streets}
-        self.last_valid_event = None
         self.used_ids = set()
+        # Keep recent original on-time events as sources for exact duplicates.
+        self.recent_valid_events = deque(maxlen=1000)
+        self.generated_count = 0
+        self.event_counts = {
+            "normal": 0,
+            "corrupted": 0,
+            "duplicate": 0,
+            "late": 0,
+        }
+        self.last_event_type = "normal"
 
     def new_event_id(self):
         """Generate a unique ID using evt_ followed by 16 hexadecimal characters."""
@@ -272,7 +295,9 @@ class TrafficSimulator:
         ])
 
         if error_type == "event_id":
-            event["event_id"] = "evt_invalid_id"
+            # Keep malformed IDs unique so corrupted records are not also
+            # accidentally classified as duplicate events.
+            event["event_id"] = f"invalid_{self.rng.getrandbits(64):016x}"
         elif error_type == "event_time":
             event["event_time"] = "not-a-timestamp"
         elif error_type == "city":
@@ -302,22 +327,63 @@ class TrafficSimulator:
         elif error_type == "wrong_type":
             event["vehicle_count"] = "not-a-number"
 
-    def generate_event(self):
-        """Generate one valid or invalid event."""
-        if self.rng.random() < self.bad_rate:
-            # بخشی از رکوردهای خراب، تکرار یک رویداد سالم قبلی هستند.
-            if (
-                self.last_valid_event is not None
-                and self.rng.random() < 0.10
-            ):
-                return dict(self.last_valid_event)
+    def make_late_event(self):
+        """Create a valid event with an older event_time to simulate lateness."""
+        event = self.make_valid_event()
+        delay_seconds = self.rng.uniform(
+            self.late_min_delay,
+            self.late_max_delay,
+        )
 
+        event_time = datetime.fromisoformat(
+            event["event_time"].replace("Z", "+00:00")
+        )
+        event_time -= timedelta(seconds=delay_seconds)
+        event["event_time"] = (
+            event_time.isoformat(timespec="seconds").replace("+00:00", "Z")
+        )
+        return event
+
+    def generate_event(self):
+        """Generate one event: normal, corrupted, duplicate, or late."""
+        self.generated_count += 1
+
+        # The first event must be an original event so later duplicate events
+        # can repeat a record that was actually sent before.
+        if self.generated_count == 1:
             event = self.make_valid_event()
-            self.corrupt_event(event)
+            self.recent_valid_events.append(dict(event))
+            self.last_event_type = "normal"
+            self.event_counts["normal"] += 1
             return event
 
-        event = self.make_valid_event()
-        self.last_valid_event = dict(event)
+        choice = self.rng.random()
+        duplicate_limit = self.bad_rate + self.duplicate_rate
+        late_limit = duplicate_limit + self.late_rate
+
+        if choice < self.bad_rate:
+            event = self.make_valid_event()
+            self.corrupt_event(event)
+            event_type = "corrupted"
+
+        elif choice < duplicate_limit:
+            # Re-send a previous original event without changing its event_id
+            # or payload. This makes the duplicate detectable by event_id.
+            event = dict(self.rng.choice(self.recent_valid_events))
+            event_type = "duplicate"
+
+        elif choice < late_limit:
+            # Keep all fields valid, but move event_time into the past.
+            event = self.make_late_event()
+            event_type = "late"
+
+        else:
+            event = self.make_valid_event()
+            self.recent_valid_events.append(dict(event))
+            event_type = "normal"
+
+        self.last_event_type = event_type
+        self.event_counts[event_type] += 1
         return event
 
 
@@ -441,7 +507,7 @@ def main():
     )
     parser.add_argument(
         "--streets-file",
-        default="Tehran_Streets_By_District.csv",
+        default=os.path.join("data", "Tehran_Streets_By_District.csv"),
         help="Path to the Tehran streets dataset.",
     )
     parser.add_argument(
@@ -459,8 +525,32 @@ def main():
     parser.add_argument(
         "--bad-rate",
         type=float,
-        default=0.05,
-        help="Probability of generating an invalid record (default: 0.05).",
+        default=0.10,
+        help="Probability of generating a corrupted record (default: 0.10).",
+    )
+    parser.add_argument(
+        "--duplicate-rate",
+        type=float,
+        default=0.03,
+        help="Probability of re-sending a previous event (default: 0.03).",
+    )
+    parser.add_argument(
+        "--late-rate",
+        type=float,
+        default=0.02,
+        help="Probability of generating a late event (default: 0.02).",
+    )
+    parser.add_argument(
+        "--late-min-delay",
+        type=float,
+        default=60.0,
+        help="Minimum event-time delay for late events, in seconds (default: 60).",
+    )
+    parser.add_argument(
+        "--late-max-delay",
+        type=float,
+        default=600.0,
+        help="Maximum event-time delay for late events, in seconds (default: 600).",
     )
     parser.add_argument(
         "--seed",
@@ -482,8 +572,26 @@ def main():
 
     args = parser.parse_args()
 
-    if args.interval < 0 or args.count < 0 or not 0 <= args.bad_rate <= 1:
-        parser.error("Invalid value for --interval, --count, or --bad-rate.")
+    rates = (args.bad_rate, args.duplicate_rate, args.late_rate)
+    if (
+        args.interval < 0
+        or args.count < 0
+        or any(rate < 0 or rate > 1 for rate in rates)
+        or sum(rates) > 1
+    ):
+        parser.error(
+            "Rates must be between 0 and 1, and their sum "
+            "(--bad-rate + --duplicate-rate + --late-rate) must not exceed 1."
+        )
+
+    if (
+        args.late_min_delay <= 0
+        or args.late_max_delay < args.late_min_delay
+    ):
+        parser.error(
+            "Late-event delays must be positive and --late-max-delay "
+            "must be greater than or equal to --late-min-delay."
+        )
 
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535.")
@@ -499,7 +607,15 @@ def main():
         logging.error("%s", error)
         return 1
 
-    simulator = TrafficSimulator(streets, args.bad_rate, args.seed)
+    simulator = TrafficSimulator(
+        streets=streets,
+        bad_rate=args.bad_rate,
+        duplicate_rate=args.duplicate_rate,
+        late_rate=args.late_rate,
+        late_min_delay=args.late_min_delay,
+        late_max_delay=args.late_max_delay,
+        seed=args.seed,
+    )
 
     try:
         stream_server = TCPEventServer(args.host, args.port)
@@ -508,6 +624,13 @@ def main():
         return 1
 
     logging.info("Loaded %d street-region rows.", len(streets))
+    logging.info(
+        "Event rates: normal=%.1f%%, corrupted=%.1f%%, duplicate=%.1f%%, late=%.1f%%.",
+        (1 - sum(rates)) * 100,
+        args.bad_rate * 100,
+        args.duplicate_rate * 100,
+        args.late_rate * 100,
+    )
     stream_server.start()
 
     count = 0
@@ -524,7 +647,8 @@ def main():
 
             if delivered_count > 0:
                 logging.info(
-                    "Streamed event %s to %d client(s).",
+                    "Streamed %s event %s to %d client(s).",
+                    simulator.last_event_type,
                     event.get("event_id", "unknown"),
                     delivered_count,
                 )
@@ -539,6 +663,23 @@ def main():
         stream_server.close()
 
     logging.info("Generated %d events.", count)
+    total_events = sum(simulator.event_counts.values())
+    logging.info(
+        "Event summary: normal=%d, corrupted=%d, duplicate=%d, late=%d.",
+        simulator.event_counts["normal"],
+        simulator.event_counts["corrupted"],
+        simulator.event_counts["duplicate"],
+        simulator.event_counts["late"],
+    )
+    if total_events:
+        logging.info(
+            "Observed percentages: normal=%.2f%%, corrupted=%.2f%%, "
+            "duplicate=%.2f%%, late=%.2f%%.",
+            simulator.event_counts["normal"] * 100 / total_events,
+            simulator.event_counts["corrupted"] * 100 / total_events,
+            simulator.event_counts["duplicate"] * 100 / total_events,
+            simulator.event_counts["late"] * 100 / total_events,
+        )
     return 0
 
 
