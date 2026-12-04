@@ -1,0 +1,17 @@
+certifi==2026.11.20
+colorama==0.4.6
+geopandas==1.2.0
+numpy==2.5.5
+packaging==26.4
+pandas==3.1.2
+protobuf==7.36.2
+pyarrow==26.0.1
+pyogrio==0.13.0
+pyproj==3.8.0
+pyrosm==0.29.1
+python-dateutil==4.0.0
+python-rapidjson==1.26
+setuptools==84.2.1
+shapely==2.2.0
+tqdm==4.70.1
+tzdata==2026.6
