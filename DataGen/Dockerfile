@@ -10,4 +10,4 @@ COPY data/ /data/
 
 ENTRYPOINT ["python", "-u", "traffic_simulator.py"]
 
-CMD ["--streets-file", "/data/Tehran_Streets_By_District.csv", "--interval", "1", "--count", "0", "--bad-rate", "0.05", "--host", "0.0.0.0", "--port", "9000"]
+CMD ["--streets-file", "/data/Tehran_Streets_By_District.csv", "--interval", "1", "--count", "0", "--bad-rate", "0.10", "--duplicate-rate", "0.03", "--late-rate", "0.02", "--late-min-delay", "60", "--late-max-delay", "600", "--host", "0.0.0.0", "--port", "9000"]
