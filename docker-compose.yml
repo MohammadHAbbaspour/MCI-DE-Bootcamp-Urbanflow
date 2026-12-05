@@ -199,6 +199,44 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - grafana-data:/var/lib/grafana
 
+  traffic-simulator:
+    build:
+      context: ./DataGen
+      dockerfile: Dockerfile
+    container_name: uf-traffic-simulator
+    hostname: traffic-simulator
+    restart: unless-stopped
+    stop_grace_period: 1m
+    init: true
+    ports:
+      - "8000:9000"
+    command:
+      - --streets-file
+      - /data/Tehran_Streets_By_District.csv
+      - --interval
+      - "1"
+      - --count
+      - "0"
+      - --bad-rate
+      - "0.10"
+      - --duplicate-rate
+      - "0.03"
+      - --late-rate
+      - "0.02"
+      - --late-min-delay
+      - "60"
+      - --late-max-delay
+      - "600"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "9000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  
   # Spark Structured Streaming job. Start with:  make job   (profile "job")
   spark-job:
     image: apache/spark:3.5.1-python3
