@@ -1,0 +1,140 @@
+# UrbanFlow - full stack. Start infra:  make up      Start Spark job:  make job
+x-hadoop-env: &hadoop-env
+  CORE_CONF_fs_defaultFS: hdfs://namenode:9000
+  CORE_CONF_hadoop_http_staticuser_user: root
+  HDFS_CONF_dfs_webhdfs_enabled: "true"
+  HDFS_CONF_dfs_permissions_enabled: "false"
+  HDFS_CONF_dfs_replication: "1"
+  HDFS_CONF_dfs_namenode_datanode_registration_ip___hostname___check: "false"
+
+services:
+  kafka:
+    image: apache/kafka:3.8.0            # KRaft mode, no Zookeeper
+    container_name: uf-kafka
+    init: true
+    ports: ["29092:29092"]               # host access for the simulator
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes: ["kafka-data:/var/lib/kafka/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  kafka-init:
+    image: apache/kafka:3.8.0
+    container_name: uf-kafka-init
+    init: true
+    depends_on:
+      kafka: {condition: service_healthy}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+        --topic traffic-events --partitions 3 --replication-factor 1 --config retention.ms=86400000
+    restart: "no"
+
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: uf-namenode
+    init: true
+    ports: ["9870:9870", "9000:9000"]
+    environment:
+      <<: *hadoop-env
+      CLUSTER_NAME: urbanflow
+    volumes: ["hdfs-nn:/hadoop/dfs/name"]
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: uf-datanode
+    init: true
+    depends_on: [namenode]
+    environment:
+      <<: *hadoop-env
+      SERVICE_PRECONDITION: "namenode:9870"
+    volumes: ["hdfs-dn:/hadoop/dfs/data"]
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    container_name: uf-clickhouse
+    init: true
+    ports: ["8123:8123", "9001:9000"]
+    environment:
+      CLICKHOUSE_DB: urbanflow
+      CLICKHOUSE_USER: urban
+      CLICKHOUSE_PASSWORD: urban123
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - ./clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ch-data:/var/lib/clickhouse
+    ulimits: {nofile: {soft: 262144, hard: 262144}}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8123/ping || exit 1"]
+      interval: 10s
+      retries: 10
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    container_name: uf-grafana
+    init: true
+    ports: ["3000:3000"]
+    depends_on: [clickhouse]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/plugins:/var/lib/grafana/plugins:ro   # plugin downloaded manually (grafana.com is geo-blocked)
+      - grafana-data:/var/lib/grafana
+
+  # Spark Structured Streaming job. Start with:  make job   (profile "job")
+  spark-job:
+    image: apache/spark:3.5.1-python3
+    container_name: uf-spark-job
+    init: true
+    profiles: ["job"]
+    user: root
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
+      clickhouse: {condition: service_healthy}
+      datanode: {condition: service_started}
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_TOPIC: traffic-events
+      HDFS_BASE: hdfs://namenode:9000/urbanflow
+      CH_URL: http://clickhouse:8123
+      CH_USER: urban
+      CH_PASSWORD: urban123
+      CH_DB: urbanflow
+      STREETS_CSV: /opt/app/data/Tehran_Streets_By_District.csv
+      STARTING_OFFSETS: earliest
+    volumes:
+      - ./spark:/opt/app/spark:ro
+      - ./data:/opt/app/data:ro
+      - spark-ivy:/tmp/.ivy
+    command: >
+      /opt/spark/bin/spark-submit --master local[4] --driver-memory 2g
+      --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.1
+      --conf spark.jars.ivy=/tmp/.ivy
+      --conf spark.hadoop.dfs.replication=1
+      /opt/app/spark/stream_job.py
+    restart: on-failure
+
+volumes:
+  kafka-data:
+  hdfs-nn:
+  hdfs-dn:
+  ch-data:
+  grafana-data:
+  spark-ivy:
