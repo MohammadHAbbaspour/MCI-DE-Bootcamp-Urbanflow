@@ -257,6 +257,7 @@ services:
       CH_DB: urbanflow
       STREETS_CSV: /opt/app/data/dim_streets.csv
       STARTING_OFFSETS: earliest
+      PYTHONPATH: /opt/app
     volumes:
       - ./spark:/opt/app/spark:ro
       - ./data:/opt/app/data:ro
