@@ -1,0 +1,7 @@
+# Storage Layer — Python dependencies
+# Used by: ch_client.py, load_streets.py
+#
+# Only clickhouse-connect is external; everything else in
+# load_streets.py and ch_client.py is Python standard library.
+
+clickhouse-connect>=0.7.5
