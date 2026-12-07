@@ -201,7 +201,7 @@ services:
 
   traffic-simulator:
     build:
-      context: ./DataGen
+      context: ./simulator
       dockerfile: Dockerfile
     container_name: uf-traffic-simulator
     hostname: traffic-simulator
