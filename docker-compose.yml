@@ -139,7 +139,7 @@ services:
       - --topic
       - traffic-events
       - --partitions
-      - "22"
+      - "6"
       - --replication-factor
       - "3"
       - --config
@@ -218,15 +218,15 @@ services:
       - --count
       - "0"
       - --bad-rate
-      - "0.10"
+      - "0.05"
       - --duplicate-rate
       - "0.03"
       - --late-rate
       - "0.02"
       - --late-min-delay
-      - "60"
+      - "30"
       - --late-max-delay
-      - "600"
+      - "90"
       - --host
       - 0.0.0.0
       - --port
@@ -237,6 +237,8 @@ services:
         max-size: "10m"
         max-file: "3"
   
+
+
   # Spark Structured Streaming job. Start with:  make job   (profile "job")
   spark-job:
     image: apache/spark:3.5.1-python3
@@ -248,7 +250,7 @@ services:
       clickhouse: {condition: service_healthy}
       datanode: {condition: service_started}
     environment:
-      KAFKA_BOOTSTRAP: kafka-1:9092
+      KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
       KAFKA_TOPIC: traffic-events
       HDFS_BASE: hdfs://namenode:9000/urbanflow
       CH_URL: http://clickhouse:8123
