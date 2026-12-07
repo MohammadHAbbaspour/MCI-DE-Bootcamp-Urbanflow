@@ -5,7 +5,7 @@ import os
 
 # Names below match the environment variables in docker-compose.yml.
 KAFKA_BOOTSTRAP_SERVERS = os.getenv(
-    "KAFKA_BOOTSTRAP", "kafka-1:9092"
+    "KAFKA_BOOTSTRAP", "kafka-1:9092,kafka-2:9092,kafka-3:9092"
 )
 KAFKA_TOPIC = os.getenv("KAFKA_TOPIC", "traffic-events")
 STARTING_OFFSETS = os.getenv("STARTING_OFFSETS", "earliest")

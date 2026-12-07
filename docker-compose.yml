@@ -238,6 +238,43 @@ services:
         max-file: "3"
   
 
+  # Reads the Simulator TCP JSONL stream and publishes it to Kafka.
+  # The producer code and its Dockerfile live inside ./spark.
+  simulator-kafka-producer:
+    build:
+      context: ./spark
+      dockerfile: Dockerfile.producer
+    container_name: uf-simulator-kafka-producer
+    hostname: simulator-kafka-producer
+    restart: unless-stopped
+    init: true
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      traffic-simulator:
+        condition: service_started
+    environment:
+      SIMULATOR_HOST: traffic-simulator
+      SIMULATOR_PORT: "9000"
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      KAFKA_TOPIC: traffic-events
+      KAFKA_KEY_FIELD: street_id
+      EXPECTED_PARTITIONS: "6"
+      EXPECTED_REPLICATION_FACTOR: "3"
+      MIN_INSYNC_REPLICAS: "2"
+      SOCKET_TIMEOUT_SECONDS: "2"
+      RECONNECT_MIN_SECONDS: "1"
+      RECONNECT_MAX_SECONDS: "30"
+      MAX_EVENT_BYTES: "1048576"
+      MESSAGE_TIMEOUT_MS: "120000"
+      MAX_DELIVERY_RETRIES: "3"
+      SHUTDOWN_FLUSH_SECONDS: "30"
+      LOG_LEVEL: INFO
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # Spark Structured Streaming job. Start with:  make job   (profile "job")
   spark-job:
