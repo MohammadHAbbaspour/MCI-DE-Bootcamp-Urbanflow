@@ -1,0 +1,20 @@
+# S01 Scrape status (1 reachable, 0 failed; not full service health)
+up
+
+# S02 Host CPU busy percent
+100 * (1 - avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])))
+
+# S03 Host RAM used percent
+100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)
+
+# S04 Root filesystem available bytes (verify host mountpoint labels)
+node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}
+
+# S05 Container CPU cores used (Compose service label must be present)
+sum by(container_label_com_docker_compose_project, container_label_com_docker_compose_service) (rate(container_cpu_usage_seconds_total{container_label_com_docker_compose_service!=""}[5m]))
+
+# S06 Container memory working set bytes
+sum by(container_label_com_docker_compose_project, container_label_com_docker_compose_service) (container_memory_working_set_bytes{container_label_com_docker_compose_service!=""})
+
+# S07 Prometheus scrape duration seconds
+scrape_duration_seconds
