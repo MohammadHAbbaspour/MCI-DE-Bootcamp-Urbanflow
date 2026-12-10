@@ -284,16 +284,11 @@ services:
     user: root
     depends_on:
       kafka-init: {condition: service_completed_successfully}
-      clickhouse: {condition: service_healthy}
       datanode: {condition: service_started}
     environment:
       KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
       KAFKA_TOPIC: traffic-events
       HDFS_BASE: hdfs://namenode:9000/urbanflow
-      CH_URL: http://clickhouse:8123
-      CH_USER: urban
-      CH_PASSWORD: urban123
-      CH_DB: urbanflow
       STREETS_CSV: /opt/app/data/dim_streets.csv
       STARTING_OFFSETS: earliest
       PYTHONPATH: /opt/app
