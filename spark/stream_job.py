@@ -1,4 +1,4 @@
-"""UrbanFlow Kafka -> Spark -> HDFS/ClickHouse Structured Streaming job."""
+"""UrbanFlow Kafka -> Spark -> HDFS Structured Streaming job."""
 
 from pyspark.sql import functions as F
 
@@ -14,11 +14,10 @@ from spark.config import (
 )
 from spark.schemas import RAW_TRAFFIC_EVENT_SCHEMA, STREET_DIMENSION_SCHEMA
 from spark.sinks import (
+    write_aggregates_stream,
     write_bronze_stream,
-    write_pipeline_rejects_to_clickhouse,
+    write_processed_events_stream,
     write_rejected_stream,
-    write_traffic_aggregates_to_clickhouse,
-    write_traffic_events_to_clickhouse,
 )
 from spark.transformations import transform_valid_events
 from spark.validation import validate_and_enrich
@@ -123,22 +122,20 @@ def run_pipeline(spark):
 
     rejected_df = prepare_rejected_events(rejected_df)
     rejected_hdfs_query = write_rejected_stream(rejected_df)
-    rejected_ch_query = write_pipeline_rejects_to_clickhouse(rejected_df)
 
     transformed_df = transform_valid_events(
         valid_df, watermark=EVENT_WATERMARK
     )
-    events_query = write_traffic_events_to_clickhouse(transformed_df)
+    events_query = write_processed_events_stream(transformed_df)
 
     aggregates_df = aggregate_traffic_1min(
         transformed_df, window_duration=AGGREGATION_WINDOW
     )
-    aggregates_query = write_traffic_aggregates_to_clickhouse(aggregates_df)
+    aggregates_query = write_aggregates_stream(aggregates_df)
 
     return [
         bronze_query,
         rejected_hdfs_query,
-        rejected_ch_query,
         events_query,
         aggregates_query,
     ]
