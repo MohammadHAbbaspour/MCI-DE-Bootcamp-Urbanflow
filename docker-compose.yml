@@ -10,6 +10,7 @@ x-hadoop-env: &hadoop-env
 services:
   kafka-1:
     image: apache/kafka:3.8.0
+    init: true
     container_name: uf-kafka-1
     hostname: kafka-1
     restart: unless-stopped
@@ -46,6 +47,7 @@ services:
 
   kafka-2:
     image: apache/kafka:3.8.0
+    init: true
     container_name: uf-kafka-2
     hostname: kafka-2
     restart: unless-stopped
@@ -82,6 +84,7 @@ services:
 
   kafka-3:
     image: apache/kafka:3.8.0
+    init: true
     container_name: uf-kafka-3
     hostname: kafka-3
     restart: unless-stopped
@@ -118,6 +121,7 @@ services:
 
   kafka-init:
     image: apache/kafka:3.8.0
+    init: true
     container_name: uf-kafka-init
 
     depends_on:
@@ -152,6 +156,7 @@ services:
     restart: "no"
   namenode:
     image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    init: true
     container_name: uf-namenode
     ports: ["9870:9870", "9000:9000"]
     environment:
@@ -161,6 +166,7 @@ services:
 
   datanode:
     image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    init: true
     container_name: uf-datanode
     depends_on: [namenode]
     environment:
@@ -170,6 +176,7 @@ services:
 
   clickhouse:
     image: clickhouse/clickhouse-server:24.8
+    init: true
     container_name: uf-clickhouse
     ports: ["8123:8123", "9001:9000"]
     environment:
@@ -187,16 +194,17 @@ services:
       retries: 10
 
   grafana:
-    image: grafana/grafana:11.2.0
+    image: grafana/grafana:11.6.0
     container_name: uf-grafana
+    init: true
     ports: ["3000:3000"]
     depends_on: [clickhouse]
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
-      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/plugins:/var/lib/grafana/plugins:ro   # plugin downloaded manually (grafana.com is geo-blocked)
       - grafana-data:/var/lib/grafana
 
   traffic-simulator:
@@ -236,7 +244,7 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-  
+
 
   # Reads the Simulator TCP JSONL stream and publishes it to Kafka.
   # The producer code and its Dockerfile live inside ./spark.
@@ -279,6 +287,7 @@ services:
   # Spark Structured Streaming job. Start with:  make job   (profile "job")
   spark-job:
     image: apache/spark:3.5.1-python3
+    init: true
     container_name: uf-spark-job
     profiles: ["job"]
     user: root
@@ -297,9 +306,10 @@ services:
       - ./data:/opt/app/data:ro
       - spark-ivy:/tmp/.ivy
     command: >
-      /opt/spark/bin/spark-submit --master local[2] --driver-memory 2g
+      /opt/spark/bin/spark-submit --master local[4] --driver-memory 2g
       --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.1
       --conf spark.jars.ivy=/tmp/.ivy
+      --conf spark.hadoop.dfs.replication=1
       /opt/app/spark/stream_job.py
     restart: on-failure
 
