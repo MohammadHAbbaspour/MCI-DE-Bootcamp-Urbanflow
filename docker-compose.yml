@@ -222,7 +222,7 @@ services:
       - --streets-file
       - /data/Tehran_Streets_By_District.csv
       - --interval
-      - "1"
+      - "0.2"
       - --count
       - "0"
       - --bad-rate
