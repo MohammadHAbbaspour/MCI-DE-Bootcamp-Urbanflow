@@ -1,36 +1,138 @@
-venv/
+#  Python virtual environments
 .venv/
+venv/
 env/
+ENV/
+
+# Python cache files
 pycache/
 *.py[cod]
 *$py.class
-*.so
-.Pytest/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.template
 
-.streets_hash
-data/.streets_hash
+*.secret
+secrets/
+credentials/
+private/
 
-*.zip
-*.tar.gz
-*.csv
-!data/Tehran_Streets_By_District.csv
-*.jsonl
+*_credentials*
+*_secret*
+*_password*
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+
+# Logs
 *.log
 logs/
 
-.env
-.env.*
-*.key
-*.pem
+# Generated traffic data
+*.jsonl
+*.ndjson
+*.parquet
+*.snappy
+*.avro
 
-.vscode/
+output/
+generated/
+data/raw/
+data/processed/
+data/rejected/
+data/output/
+
+# Keep required reference dataset
+!data/dim_streets.csv
+
+ Spark checkpoints and temporary data
+checkpoints/
+checkpoint/
+**/checkpoint/
+**/checkpoints/
+spark-warehouse/
+metastore_db/
+derby.log/
+ivy/
+.ivy/
+
+# Hadoop / HDFS generated data
+hadoop-data/
+hdfs-data/
+namenode/
+datanode/
+
+# ClickHouse generated data
+clickhouse-data/
+clickhouse-logs/
+ch-data/
+
+# Kafka generated data
+kafka-data/
+kafka-logs/
+kafka-volumes/
+
+# Test and coverage files
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+junit.xml
+#  IDE settings
 .idea/
+.vscode/
 *.swp
+*.swo
+*~
+
+# Operating system files
 .DS_Store
 Thumbs.db
+desktop.ini
+.AppleDouble
+.LSOverride
 
-clickhouse_data/
-hdfs_data/
-namenode_data/
-datanode_data/
-volumes/
+# Docker temporary files
+*.tar
+*.tar.gz
+*.img
+
+# Database files and backups
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.bak
+*.backup
+*.old
+*.tmp
+*.orig
+
+# Build and temporary files
+build/
+dist/
+target/
+tmp/
+temp/
+.cache/
+
+
+#  Jupyter
+.ipynb_checkpoints/
+
+
+# Local user-specific files
+*.local
+*.local.*
+.DS_Store?

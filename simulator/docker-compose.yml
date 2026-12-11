@@ -1,0 +1,19 @@
+services:
+  traffic-simulator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: urbanflow-traffic-simulator
+
+    restart: unless-stopped
+    init: true
+
+    ports:
+      - "8000:9000"
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

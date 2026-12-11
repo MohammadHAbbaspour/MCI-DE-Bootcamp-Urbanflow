@@ -1,4 +1,4 @@
-# UrbanFlow - full stack. Start infra:  make up      Start Spark job:  make job
+# UrbanFlow - full stack. Start infra: make up. Start Spark job: make job.
 x-hadoop-env: &hadoop-env
   CORE_CONF_fs_defaultFS: hdfs://namenode:9000
   CORE_CONF_hadoop_http_staticuser_user: root
@@ -8,24 +8,111 @@ x-hadoop-env: &hadoop-env
   HDFS_CONF_dfs_namenode_datanode_registration_ip___hostname___check: "false"
 
 services:
-  kafka:
-    image: apache/kafka:3.8.0            # KRaft mode, no Zookeeper
-    container_name: uf-kafka
-    ports: ["29092:29092"]               # host access for the simulator
+  kafka-1:
+    image: apache/kafka:3.8.0
+    init: true
+    container_name: uf-kafka-1
+    hostname: kafka-1
+    restart: unless-stopped
+    stop_grace_period: 1m
+    ports:
+      - "29092:29092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:?Set KAFKA_CLUSTER_ID in .env}
       KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-1:9092,EXTERNAL://localhost:29092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE: "false"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-    volumes: ["kafka-data:/var/lib/kafka/data"]
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - kafka-1-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  kafka-2:
+    image: apache/kafka:3.8.0
+    init: true
+    container_name: uf-kafka-2
+    hostname: kafka-2
+    restart: unless-stopped
+    stop_grace_period: 1m
+    ports:
+      - "39092:29092"
+    environment:
+      KAFKA_NODE_ID: 2
+      KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:?Set KAFKA_CLUSTER_ID in .env}
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-2:9092,EXTERNAL://localhost:39092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE: "false"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - kafka-2-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  kafka-3:
+    image: apache/kafka:3.8.0
+    init: true
+    container_name: uf-kafka-3
+    hostname: kafka-3
+    restart: unless-stopped
+    stop_grace_period: 1m
+    ports:
+      - "49092:29092"
+    environment:
+      KAFKA_NODE_ID: 3
+      KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:?Set KAFKA_CLUSTER_ID in .env}
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-3:9092,EXTERNAL://localhost:49092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE: "false"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - kafka-3-data:/var/lib/kafka/data
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
       interval: 10s
@@ -34,17 +121,39 @@ services:
 
   kafka-init:
     image: apache/kafka:3.8.0
+    init: true
     container_name: uf-kafka-init
     depends_on:
-      kafka: {condition: service_healthy}
-    entrypoint: ["/bin/bash", "-c"]
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    entrypoint:
+      - /opt/kafka/bin/kafka-topics.sh
     command:
-      - /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
-        --topic traffic-events --partitions 3 --replication-factor 1 --config retention.ms=86400000
+      - --bootstrap-server
+      - kafka-1:9092
+      - --create
+      - --if-not-exists
+      - --topic
+      - traffic-events
+      - --partitions
+      - "6"
+      - --replication-factor
+      - "3"
+      - --config
+      - min.insync.replicas=2
+      - --config
+      - retention.ms=86400000
+      - --config
+      - cleanup.policy=delete
     restart: "no"
 
   namenode:
     image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    init: true
     container_name: uf-namenode
     ports: ["9870:9870", "9000:9000"]
     environment:
@@ -54,6 +163,7 @@ services:
 
   datanode:
     image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    init: true
     container_name: uf-datanode
     depends_on: [namenode]
     environment:
@@ -63,15 +173,34 @@ services:
 
   clickhouse:
     image: clickhouse/clickhouse-server:24.8
+    init: true
     container_name: uf-clickhouse
     ports: ["8123:8123", "9001:9000"]
     environment:
       CLICKHOUSE_DB: urbanflow
       CLICKHOUSE_USER: urban
-      CLICKHOUSE_PASSWORD: urban123
+      CLICKHOUSE_PASSWORD: &urbanflow_clickhouse_password urban123
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
     volumes:
-      - ./clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - type: bind
+        source: ./storage/create_tables.sql
+        target: /docker-entrypoint-initdb.d/01-create-tables.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./storage/seed_dim_streets.sh
+        target: /docker-entrypoint-initdb.d/02-seed-dim-streets.sh
+        read_only: true
+        bind:
+          create_host_path: false
+      # Keep the read-only CSV outside ClickHouse's writable data directory.
+      - type: bind
+        source: ./data/dim_streets.csv
+        target: /docker-entrypoint-initdb.d/dim_streets.csv
+        read_only: true
+        bind:
+          create_host_path: false
       - ch-data:/var/lib/clickhouse
     ulimits: {nofile: {soft: 262144, hard: 262144}}
     healthcheck:
@@ -80,51 +209,136 @@ services:
       retries: 10
 
   grafana:
-    image: grafana/grafana:11.2.0
+    image: grafana/grafana:11.6.0
     container_name: uf-grafana
+    init: true
     ports: ["3000:3000"]
     depends_on: [clickhouse]
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
-      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/plugins:/var/lib/grafana/plugins:ro
       - grafana-data:/var/lib/grafana
 
-  # Spark Structured Streaming job. Start with:  make job   (profile "job")
+  traffic-simulator:
+    build:
+      context: ./simulator
+      dockerfile: Dockerfile
+    container_name: uf-traffic-simulator
+    hostname: traffic-simulator
+    restart: unless-stopped
+    stop_grace_period: 1m
+    init: true
+    ports:
+      - "8000:9000"
+    command:
+      - --streets-file
+      - /data/Tehran_Streets_By_District.csv
+      - --interval
+      - "1"
+      - --count
+      - "0"
+      - --bad-rate
+      - "0.05"
+      - --duplicate-rate
+      - "0.03"
+      - --late-rate
+      - "0.02"
+      - --late-min-delay
+      - "30"
+      - --late-max-delay
+      - "90"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "9000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Reads the Simulator TCP JSONL stream and publishes it to Kafka.
+  simulator-kafka-producer:
+    build:
+      context: ./spark
+      dockerfile: Dockerfile.producer
+    container_name: uf-simulator-kafka-producer
+    hostname: simulator-kafka-producer
+    restart: unless-stopped
+    init: true
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      traffic-simulator:
+        condition: service_started
+    environment:
+      SIMULATOR_HOST: traffic-simulator
+      SIMULATOR_PORT: "9000"
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      KAFKA_TOPIC: traffic-events
+      KAFKA_KEY_FIELD: street_id
+      EXPECTED_PARTITIONS: "6"
+      EXPECTED_REPLICATION_FACTOR: "3"
+      MIN_INSYNC_REPLICAS: "2"
+      SOCKET_TIMEOUT_SECONDS: "2"
+      RECONNECT_MIN_SECONDS: "1"
+      RECONNECT_MAX_SECONDS: "30"
+      MAX_EVENT_BYTES: "1048576"
+      MESSAGE_TIMEOUT_MS: "120000"
+      MAX_DELIVERY_RETRIES: "3"
+      SHUTDOWN_FLUSH_SECONDS: "30"
+      LOG_LEVEL: INFO
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Spark Structured Streaming runs under the job profile.
   spark-job:
     image: apache/spark:3.5.1-python3
+    init: true
     container_name: uf-spark-job
     profiles: ["job"]
     user: root
     depends_on:
-      kafka-init: {condition: service_completed_successfully}
-      clickhouse: {condition: service_healthy}
-      datanode: {condition: service_started}
+      kafka-init:
+        condition: service_completed_successfully
+      datanode:
+        condition: service_started
+      clickhouse:
+        condition: service_healthy
     environment:
-      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
       KAFKA_TOPIC: traffic-events
       HDFS_BASE: hdfs://namenode:9000/urbanflow
-      CH_URL: http://clickhouse:8123
-      CH_USER: urban
-      CH_PASSWORD: urban123
-      CH_DB: urbanflow
       STREETS_CSV: /opt/app/data/dim_streets.csv
       STARTING_OFFSETS: earliest
+      PYTHONPATH: /opt/app
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_DATABASE: urbanflow
+      CLICKHOUSE_USER: urban
+      CLICKHOUSE_PASSWORD: *urbanflow_clickhouse_password
     volumes:
       - ./spark:/opt/app/spark:ro
       - ./data:/opt/app/data:ro
+      - ./storage:/opt/app/storage:ro
       - spark-ivy:/tmp/.ivy
     command: >
-      /opt/spark/bin/spark-submit --master local[2] --driver-memory 2g
+      /opt/spark/bin/spark-submit --master local[4] --driver-memory 2g
       --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.1
       --conf spark.jars.ivy=/tmp/.ivy
+      --conf spark.hadoop.dfs.replication=1
       /opt/app/spark/stream_job.py
     restart: on-failure
 
 volumes:
-  kafka-data:
+  kafka-1-data:
+  kafka-2-data:
+  kafka-3-data:
   hdfs-nn:
   hdfs-dn:
   ch-data:
