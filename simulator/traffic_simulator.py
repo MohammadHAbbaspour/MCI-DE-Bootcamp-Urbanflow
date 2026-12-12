@@ -9,6 +9,7 @@ Each event is sent as one JSON line. No Kafka connection is used.
 import argparse
 import csv
 import json
+import math
 import logging
 import os
 import random
@@ -73,6 +74,8 @@ def load_streets(file_name):
         "street_name": ("street_name", "name", "نام_خیابان"),
         "region_id": ("region_id", "district_id", "شماره_منطقه"),
         "region_name": ("region_name", "district_name", "نام_منطقه"),
+        "free_flow_speed": ("free_flow_speed",),
+        "road_capacity": ("road_capacity",),
     }
 
     for row_number, row in enumerate(rows, start=2):
@@ -91,19 +94,36 @@ def load_streets(file_name):
 
         if any(value is None or str(value).strip() == "" for value in values.values()):
             raise ValueError(
-                f"At row {row_number}, one of the required columns (street_id, street_name, "
-                "region_id, region_name) is missing or empty."
+                f"At row {row_number}, one of the required columns "
+                "(street_id, street_name, region_id, region_name, "
+                "free_flow_speed, road_capacity) is missing or empty."
             )
 
         try:
+            free_flow_speed = float(values["free_flow_speed"])
+            road_capacity = float(values["road_capacity"])
+            if (
+                not math.isfinite(free_flow_speed)
+                or not math.isfinite(road_capacity)
+                or free_flow_speed <= 0
+                or road_capacity <= 0
+            ):
+                raise ValueError
+
             street = {
                 "street_id": to_int(values["street_id"]),
                 "street_name": str(values["street_name"]).strip(),
                 "region_id": to_int(values["region_id"]),
                 "region_name": str(values["region_name"]).strip(),
+                "free_flow_speed": free_flow_speed,
+                "road_capacity": road_capacity,
             }
-        except ValueError:
-            raise ValueError(f"Street ID or region ID is not numeric at row {row_number}.")
+        except (ValueError, TypeError):
+            raise ValueError(
+                f"Invalid numeric value for street_id, region_id, free_flow_speed, "
+                f"or road_capacity at row {row_number}. Values must be positive "
+                "for free_flow_speed and road_capacity."
+            )
 
         key = (
             street["street_id"], street["street_name"],
@@ -215,47 +235,76 @@ class TrafficSimulator:
 
         return weather, round(temperature, 1), round(precipitation, 1)
 
-    def make_traffic_values(self, local_time, weather):
-        """Generate traffic metrics based on the time of day."""
+    def make_traffic_values(self, local_time, weather, street):
+        """
+        Generate traffic metrics using the selected street's free-flow speed
+        and road capacity.
+
+        road_capacity is treated as the capacity for the simulator's
+        60-second observation window. Vehicle count is generated as a
+        percentage of that capacity, then the same utilization controls speed.
+        """
         hour = local_time.hour
 
+        # Demand level by time of day.
         if 6 <= hour < 10:
-            base_density = 0.70
+            base_utilization = 0.72
         elif 16 <= hour < 20:
-            base_density = 0.75
+            base_utilization = 0.80
         elif 10 <= hour < 16:
-            base_density = 0.42
+            base_utilization = 0.48
         elif 20 <= hour < 23:
-            base_density = 0.32
+            base_utilization = 0.38
         else:
-            base_density = 0.16
+            base_utilization = 0.22
 
-        # در روز جمعه ترافیک را سبک‌تر در نظر می‌گیریم.
+        # Friday usually has lower traffic in Tehran.
         if local_time.weekday() == 4:
-            base_density -= 0.15
+            base_utilization -= 0.12
 
+        # Bad weather increases traffic pressure.
         if weather == "Rainy":
-            base_density += 0.08
+            base_utilization += 0.08
         elif weather == "Snowy":
-            base_density += 0.12
+            base_utilization += 0.12
 
-        density = max(
-            0.02,
-            min(0.98, base_density + self.rng.uniform(-0.18, 0.18)),
+        utilization = base_utilization + self.rng.uniform(-0.18, 0.18)
+        utilization = max(0.05, min(1.15, utilization))
+
+        road_capacity = street["road_capacity"]
+        free_flow_speed = street["free_flow_speed"]
+
+        # Vehicle count is related to the capacity of this specific street.
+        vehicle_count = round(
+            road_capacity * utilization + self.rng.gauss(0, road_capacity * 0.025)
         )
+        vehicle_count = max(0, vehicle_count)
 
-        # تعداد خودرو در یک پنجره نمونه‌برداری ۶۰ ثانیه‌ای
-        vehicle_count = round(40 + density * 620 + self.rng.gauss(0, 45))
-        vehicle_count = max(0, min(2000, vehicle_count))
+        # Recalculate utilization from the generated count so speed and
+        # vehicle_count remain consistent with each other.
+        actual_utilization = vehicle_count / road_capacity
+        actual_utilization = max(0.0, min(1.15, actual_utilization))
 
-        # با افزایش تراکم، سرعت متوسط کاهش پیدا می‌کند.
-        average_speed = 95 - density * 78 + self.rng.gauss(0, 8)
-        average_speed = round(max(5, min(110, average_speed)), 2)
+        # Congestion reduces speed below free-flow speed.
+        # The nonlinear term makes speed fall faster as the road approaches
+        # or exceeds its capacity.
+        congestion_effect = 0.48 * (actual_utilization ** 1.6)
+        speed_factor = 1.0 - congestion_effect
 
-        occupancy = density * 0.88 + self.rng.uniform(-0.07, 0.07)
-        occupancy = round(max(0, min(1, occupancy)), 3)
+        # Small random variation, but never allow a valid speed above free flow.
+        speed_factor += self.rng.gauss(0, 0.025)
+        speed_factor = max(0.20, min(1.0, speed_factor))
 
-        return vehicle_count, average_speed, round(density, 3), occupancy
+        average_speed = round(free_flow_speed * speed_factor, 2)
+
+        # Density and occupancy remain normalized between 0 and 1.
+        density = max(0.02, min(0.98, actual_utilization / 1.15))
+        density = round(density, 3)
+
+        occupancy = density * 0.88 + self.rng.uniform(-0.05, 0.05)
+        occupancy = round(max(0.0, min(1.0, occupancy)), 3)
+
+        return vehicle_count, average_speed, density, occupancy
 
     def make_valid_event(self):
         """Create a valid event according to the schema contract."""
@@ -265,7 +314,7 @@ class TrafficSimulator:
 
         weather, temperature, precipitation = self.make_weather(local_time)
         vehicle_count, average_speed, density, occupancy = (
-            self.make_traffic_values(local_time, weather)
+            self.make_traffic_values(local_time, weather, street)
         )
 
         return {
